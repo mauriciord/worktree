@@ -9,7 +9,7 @@ Git Worktree Manager is a bash script that simplifies working with Git worktrees
 - Creating branches and worktrees
 - Copying configuration files (`.env`, `.cursor`, etc.)
 - Copying `node_modules` to speed up development
-- Automatic opening in VS Code (or Cursor with `--cursor` flag)
+- Optional opening in VS Code, Cursor, or Zed (`--vscode`, `--cursor`, or `--zed`)
 - Smart navigation to maintain current directory context
 
 ## How to install
@@ -58,14 +58,25 @@ worktree add my-new-feature
 - Creates a worktree at `../project-worktrees/my-new-feature`
 - Copies configuration files (`.env`, `.cursor`, etc.)
 - Copies `node_modules` from the current directory
-- Opens in VS Code at the same relative location
+- Does not open an IDE by default. Use exactly one of `--vscode`, `--cursor`, or `--zed` to open it at the same relative location.
 
-### 2. Create worktree with Cursor
-
-To open in Cursor instead of VS Code:
+Editor flags may be placed before the command or in `add` arguments:
 
 ```bash
+worktree --zed add my-feature
+worktree add my-feature --vscode
+```
+
+The three editor flags are mutually exclusive. `--cursor` remains supported.
+
+### 2. Create worktree with an editor
+
+To open the new worktree in an IDE, pass one editor flag:
+
+```bash
+worktree add my-feature --vscode
 worktree add my-feature --cursor
+worktree add my-feature --zed
 ```
 
 ### 3. Create worktree without copying node_modules
@@ -180,24 +191,27 @@ The script automatically copies the following files and directories:
 - `.agent_os`
 - `.claude`
 - `.cursor`
+- `.vscode`
+- `.zed`
+- `.agents`
 - `node_modules` (can be skipped with `--skip-node-modules`)
 
 ## Requirements
 
 - Git
 - Bash
-- VS Code (optional, but recommended) or Cursor (use with `--cursor` flag)
+- VS Code, Cursor, or Zed are optional (select one with `--vscode`, `--cursor`, or `--zed`)
 - Operating system: macOS, Linux, or Windows with WSL
 
 ## Special features
 
 ### Copy-on-Write (COW)
 
-On macOS with APFS, the script uses copy-on-write to copy `node_modules` more efficiently, saving space and time.
+On macOS with APFS, the script uses copy-on-write to copy configuration directories and `node_modules` more efficiently, saving space and time.
 
 ### Smart navigation
 
-The script remembers where you were when you created the worktree and opens VS Code (or Cursor with `--cursor`) at the same relative location in the new worktree.
+The script remembers where you were when you created the worktree. When an editor flag is provided, it opens that editor at the same relative location in the new worktree; without one, no editor is launched.
 
 ### Existing branch detection
 
@@ -211,20 +225,21 @@ If you create a worktree for a branch that already exists, the script uses the e
 # In the project directory
 cd ~/projects/my-app/src/components
 
-# Create worktree for new feature (opens in VS Code)
+# Create worktree for new feature (does not open an IDE)
 worktree add user-authentication
 
-# VS Code automatically opens at:
+# With `--vscode`, VS Code automatically opens at:
 # ~/projects/my-app-worktrees/user-authentication/src/components
 
-# Or create worktree and open in Cursor instead
+# Or create worktree and open in Cursor or Zed instead
 worktree add user-authentication --cursor
+worktree add user-authentication --zed
 ```
 
 ### Managing multiple features
 
 ```bash
-# Create multiple features
+# Create multiple features (none opens an IDE unless an editor flag is supplied)
 worktree add feature-login
 worktree add feature-dashboard
 worktree add bugfix-header

@@ -34,7 +34,7 @@ PROJECT_NAME=$(basename "$PROJECT_DIR")
 WORKTREE_PARENT="${PROJECT_DIR}-worktrees"
 CURRENT_DIR=$(pwd)
 RELATIVE_PATH=""
-USE_CURSOR=false
+EDITOR=""
 
 # Calculate relative path if we're inside the project
 if [[ "$CURRENT_DIR" == "$PROJECT_DIR"* ]]; then
@@ -58,7 +58,9 @@ show_help() {
     echo -e "  ${GREEN}remove-all${RESET}          Remove all worktrees (with confirmation)"
     echo
     echo -e "${CYAN}Options:${RESET}"
-    echo -e "  ${YELLOW}--cursor${RESET}            Use Cursor instead of VS Code"
+    echo -e "  ${YELLOW}--vscode${RESET}            Open the new worktree in VS Code"
+    echo -e "  ${YELLOW}--cursor${RESET}            Open the new worktree in Cursor"
+    echo -e "  ${YELLOW}--zed${RESET}               Open the new worktree in Zed"
     echo -e "  ${YELLOW}--skip-node-modules${RESET} Don't copy node_modules when creating worktree"
     echo
     echo -e "${CYAN}When creating a worktree:${RESET}"
@@ -66,11 +68,13 @@ show_help() {
     echo -e "  • If the branch already exists, it checks out the existing branch"
     echo -e "  • Automatically copies .env and other configuration files"
     echo -e "  • Copies node_modules from your current directory to the same location"
-    echo -e "  • Opens in VS Code at the same relative path where you ran the command (use --cursor for Cursor)"
+    echo -e "  • Does not open an IDE unless --vscode, --cursor, or --zed is specified"
     echo
     echo -e "${CYAN}Examples:${RESET}"
-    echo -e "  ${YELLOW}worktree add my-new-feature${RESET}                # Create new worktree (opens in VS Code)"
-    echo -e "  ${YELLOW}worktree add my-feature --cursor${RESET}           # Create new worktree (opens in Cursor)"
+    echo -e "  ${YELLOW}worktree add my-new-feature${RESET}                # Create new worktree (does not open an IDE)"
+    echo -e "  ${YELLOW}worktree add my-feature --vscode${RESET}           # Create new worktree (opens in VS Code)"
+    echo -e "  ${YELLOW}worktree --cursor add my-feature${RESET}           # Create new worktree (opens in Cursor)"
+    echo -e "  ${YELLOW}worktree add my-feature --zed${RESET}              # Create new worktree (opens in Zed)"
     echo -e "  ${YELLOW}worktree add my-feature --skip-node-modules${RESET} # Create without copying node_modules"
     echo -e "  ${YELLOW}worktree list${RESET}                              # List all worktrees (shows current with ★)"
     echo -e "  ${YELLOW}worktree remove my-feature${RESET}                 # Remove specific worktree"
@@ -230,27 +234,37 @@ copy_with_cow() {
 
 # Create worktree
 create_worktree() {
-    local feature_name=$1
+    local feature_name=""
     local skip_node_modules=false
 
     # Parse arguments
-    shift # Remove the feature name from arguments
     for arg in "$@"; do
         case "$arg" in
             --skip-node-modules)
                 skip_node_modules=true
                 ;;
             --cursor)
-                USE_CURSOR=true
+                select_editor cursor
+                ;;
+            --vscode)
+                select_editor vscode
+                ;;
+            --zed)
+                select_editor zed
                 ;;
             *)
-                # If it's not a flag, it might be the feature name if we haven't set it
                 if [[ -z "$feature_name" ]]; then
                     feature_name=$arg
                 fi
                 ;;
         esac
     done
+
+    if [[ -z "$feature_name" ]]; then
+        echo -e "${RED}${CROSS} Error: Please specify a name for the worktree${RESET}"
+        echo -e "   ${YELLOW}Usage: worktree add <name> [options]${RESET}"
+        exit 1
+    fi
 
     local worktree_path="${WORKTREE_PARENT}/${feature_name}"
 
@@ -288,11 +302,13 @@ create_worktree() {
     # Copy configuration files
     copy_config_files "$worktree_path" "$skip_node_modules"
 
-    # Open in editor (VS Code or Cursor)
-    if [[ "$USE_CURSOR" == true ]]; then
+    # Open in the explicitly selected editor. By default, do not launch one.
+    if [[ "$EDITOR" == "cursor" ]]; then
         open_in_cursor "$worktree_path"
-    else
+    elif [[ "$EDITOR" == "vscode" ]]; then
         open_in_vscode "$worktree_path"
+    elif [[ "$EDITOR" == "zed" ]]; then
+        open_in_zed "$worktree_path"
     fi
 
     echo
@@ -317,7 +333,7 @@ copy_config_files() {
 
     # Files to copy
     local files=(".env")
-    local dirs=(".instrumental" ".agent_os" ".claude" ".cursor")
+    local dirs=(".instrumental" ".agent_os" ".claude" ".cursor" ".vscode" ".zed" ".agents")
 
     # Copy files
     for file in "${files[@]}"; do
@@ -425,6 +441,42 @@ open_in_cursor() {
     fi
 }
 
+# Open in Zed
+open_in_zed() {
+    local worktree_path=$1
+
+    local path_to_open
+    if [[ -n "$RELATIVE_PATH" ]]; then
+        path_to_open="${worktree_path}/${RELATIVE_PATH}"
+    else
+        path_to_open="$worktree_path"
+    fi
+
+    echo -n "Opening in Zed..."
+
+    if command -v zed &> /dev/null && zed "$path_to_open" 2>/dev/null; then
+        echo -e "\r${GREEN}${CHECK} Opened in Zed at ${RELATIVE_PATH:-root}${RESET}              "
+    elif [[ "$OSTYPE" == "darwin"* ]] && command -v open &> /dev/null; then
+        if open -a "Zed" "$path_to_open" 2>/dev/null; then
+            echo -e "\r${GREEN}${CHECK} Opened in Zed at ${RELATIVE_PATH:-root}${RESET}              "
+        else
+            echo -e "\r${YELLOW}${WARNING} Failed to open in Zed. Please open ${path_to_open} manually.${RESET}"
+        fi
+    else
+        echo -e "\r${YELLOW}${WARNING} Zed not found or failed to open. Please open ${path_to_open} manually.${RESET}"
+    fi
+}
+
+# Select an editor, rejecting combinations of different editors.
+select_editor() {
+    local editor=$1
+    if [[ -n "$EDITOR" && "$EDITOR" != "$editor" ]]; then
+        echo -e "${RED}${CROSS} Error: --vscode, --cursor, and --zed are mutually exclusive${RESET}" >&2
+        exit 1
+    fi
+    EDITOR="$editor"
+}
+
 # Main script
 main() {
     local command=""
@@ -434,7 +486,15 @@ main() {
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --cursor)
-                USE_CURSOR=true
+                select_editor cursor
+                shift
+                ;;
+            --vscode)
+                select_editor vscode
+                shift
+                ;;
+            --zed)
+                select_editor zed
                 shift
                 ;;
             --help|-h)
